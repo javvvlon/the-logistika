@@ -4,11 +4,20 @@
 // Fails (exit 1) if any Cyrillic text is left in a generated page, so nothing ships half-translated.
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const source = readFileSync(join(root, 'index.html'), 'utf8');
+
+// Cache busting: append a content hash to CSS/JS URLs so browsers fetch new files after every deploy
+const hashOf = (file) => createHash('sha1').update(readFileSync(join(root, file))).digest('hex').slice(0, 10);
+const ASSETS = ['/assets/css/styles.css', '/assets/js/main.js'];
+const bust = (html) => ASSETS.reduce((h, a) => h.replace(new RegExp(a.replace(/[.]/g, '\\.') + '(\\?v=[a-f0-9]+)?', 'g'), `${a}?v=${hashOf(a.slice(1))}`), html);
+
+let source = bust(readFileSync(join(root, 'index.html'), 'utf8'));
+writeFileSync(join(root, 'index.html'), source);
+for (const extra of ['404.html']) writeFileSync(join(root, extra), bust(readFileSync(join(root, extra), 'utf8')));
 const { pairs } = JSON.parse(readFileSync(join(root, 'i18n/translations.json'), 'utf8'));
 
 const LANGS = {
