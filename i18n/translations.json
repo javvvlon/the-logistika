@@ -91,7 +91,7 @@
     ["Имя *", "Name *", "Ism *"],
     ["Укажите имя", "Please enter your name", "Ismingizni kiriting"],
     ["Телефон *", "Phone *", "Telefon *"],
-    ["Укажите номер телефона", "Please enter your phone number", "Telefon raqamingizni kiriting"],
+    ["Укажите полный номер телефона", "Please enter your full phone number", "Telefon raqamini to‘liq kiriting"],
     ["Груз и маршрут *", "Cargo and route *", "Yuk va marshrut *"],
     ["Например: 20 т, Ташкент → Москва, на следующей неделе", "For example: 20 t, Tashkent → Moscow, next week", "Masalan: 20 t, Toshkent → Moskva, keyingi hafta"],
     ["Опишите груз и маршрут", "Describe the cargo and route", "Yuk va marshrutni yozing"],

@@ -192,15 +192,70 @@
     })(performance.now());
   }
 
+  /* ---------- Phone mask: +998 90 123 45 67 by default, other countries when typed with "+" or "00" ---------- */
+  var phone = $('[data-phone]');
+  function digitsOf(s) { return s.replace(/\D/g, ''); }
+  function phoneDigits(raw) {
+    var plus = raw.lastIndexOf('+'); // a number pasted after the "+998 " prefix replaces it
+    var d = digitsOf(plus > -1 ? raw.slice(plus) : raw);
+    if (d.indexOf('99800') === 0) d = d.slice(5);
+    else if (plus < 0 && d.indexOf('00') === 0) d = d.slice(2);
+    else if (plus < 0 && d && d.indexOf('998') !== 0) d = '998' + d;
+    if (d.length === 15 && d.indexOf('998998') === 0) d = d.slice(3); // pasted with its own 998
+    return d.slice(0, d.indexOf('998') === 0 ? 12 : d.charAt(0) === '7' ? 11 : 15);
+  }
+  function formatPhone(d) {
+    var groups = d.indexOf('998') === 0 ? [3, 2, 3, 2, 2] : d.charAt(0) === '7' ? [1, 3, 3, 2, 2] : [15];
+    var parts = [], i = 0;
+    groups.forEach(function (n) { if (i < d.length) parts.push(d.slice(i, i + n)); i += n; });
+    return '+' + parts.join(' ') + (d === '998' ? ' ' : '');
+  }
+  function phoneComplete(v) {
+    var d = digitsOf(v);
+    return d.indexOf('998') === 0 ? d.length === 12 : d.charAt(0) === '7' ? d.length === 11 : d.length >= 8;
+  }
+  if (phone) {
+    var prevPhone = '';
+    phone.addEventListener('focus', function () {
+      if (!phone.value) phone.value = '+998 ';
+      prevPhone = phone.value;
+      if (phone.value === '+998 ') requestAnimationFrame(function () { if (phone.value === '+998 ') phone.setSelectionRange(5, 5); });
+    });
+    phone.addEventListener('blur', function () { if (/^\+?(998)?\s*$/.test(phone.value)) phone.value = ''; });
+    phone.addEventListener('input', function (e) {
+      var raw = phone.value, caret = phone.selectionStart, type = e.inputType || '';
+      var atEnd = caret === raw.length, before = digitsOf(raw.slice(0, caret)).length, d;
+      if (type.indexOf('delete') === 0) {
+        d = digitsOf(raw);
+        if (d && d === digitsOf(prevPhone)) { // only a space or "+" was removed: remove the digit next to it
+          if (type === 'deleteContentForward') d = d.slice(0, before) + d.slice(before + 1);
+          else if (before) { d = d.slice(0, before - 1) + d.slice(before); before--; }
+        }
+        if (!d && raw.indexOf('+') < 0) { prevPhone = phone.value = ''; return; }
+      } else {
+        if (!raw) { prevPhone = ''; return; }
+        d = phoneDigits(raw);
+        before += Math.max(0, d.length - digitsOf(raw).length); // "998" was added in front
+      }
+      prevPhone = phone.value = d || /\+|^00/.test(raw) ? formatPhone(d) : '';
+      var pos = phone.value.length;
+      if (!atEnd) for (pos = 0; pos < phone.value.length && before >= 0; pos++) { if (/\d/.test(phone.value.charAt(pos)) && --before < 0) break; }
+      phone.setSelectionRange(pos, pos);
+    });
+  }
+
   /* ---------- Quote form → /api/lead (Telegram) ---------- */
   var form = $('[data-quote-form]');
   if (form) {
     var fields = $$('.field', form);
+    function isValid(input) {
+      return input.checkValidity() && input.value.trim().length > 0 && (input !== phone || phoneComplete(input.value));
+    }
     function validate() {
       var ok = true;
       fields.forEach(function (f) {
         var input = f.querySelector('input, textarea');
-        var valid = input.checkValidity() && input.value.trim().length > 0;
+        var valid = isValid(input);
         f.classList.toggle('is-invalid', !valid);
         if (!valid && ok) { input.focus(); ok = false; }
       });
@@ -208,7 +263,7 @@
     }
     fields.forEach(function (f) {
       var input = f.querySelector('input, textarea');
-      input.addEventListener('input', function () { if (f.classList.contains('is-invalid')) f.classList.toggle('is-invalid', !(input.checkValidity() && input.value.trim())); });
+      input.addEventListener('input', function () { if (f.classList.contains('is-invalid')) f.classList.toggle('is-invalid', !isValid(input)); });
     });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
