@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Generates /en/index.html and /uz/index.html from the Russian source page (index.html)
-// using i18n/translations.json. No dependencies. Run: node scripts/build-i18n.mjs
+// Generates the /en/ and /uz/ versions of the Russian source pages (index.html, privacy.html)
+// using i18n/translations.json, plus sitemap.xml and robots.txt. No dependencies. Run: node scripts/build-i18n.mjs
 // Fails (exit 1) if any Cyrillic text is left in a generated page, so nothing ships half-translated.
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -15,14 +15,20 @@ const hashOf = (file) => createHash('sha1').update(readFileSync(join(root, file)
 const ASSETS = ['/assets/css/styles.css', '/assets/js/main.js'];
 const bust = (html) => ASSETS.reduce((h, a) => h.replace(new RegExp(a.replace(/[.]/g, '\\.') + '(\\?v=[a-f0-9]+)?', 'g'), `${a}?v=${hashOf(a.slice(1))}`), html);
 
-let source = bust(readFileSync(join(root, 'index.html'), 'utf8'));
-writeFileSync(join(root, 'index.html'), source);
-for (const extra of ['404.html']) writeFileSync(join(root, extra), bust(readFileSync(join(root, extra), 'utf8')));
+// The live address. If the domain changes, change it here and in the <head> of index.html and privacy.html.
+const SITE = 'https://www.thelogistika.uz';
+// path: public URL without a trailing slash (vercel.json: cleanUrls); lastmod: update after noticeable content changes
+const PAGES = [
+  { file: 'index.html', path: '', lastmod: '2026-12-22' },
+  { file: 'privacy.html', path: '/privacy', lastmod: '2026-12-22' }
+];
+
+for (const file of ['404.html', ...PAGES.map((p) => p.file)]) writeFileSync(join(root, file), bust(readFileSync(join(root, file), 'utf8')));
 const { pairs } = JSON.parse(readFileSync(join(root, 'i18n/translations.json'), 'utf8'));
 
 const LANGS = {
-  en: { col: 1, locale: 'en_US', path: '/en/' },
-  uz: { col: 2, locale: 'uz_UZ', path: '/uz/' }
+  en: { col: 1, locale: 'en_US' },
+  uz: { col: 2, locale: 'uz_UZ' }
 };
 
 const CYR = 'А-Яа-яЁё';
@@ -32,8 +38,10 @@ const sorted = [...pairs].sort((a, b) => b[0].length - a[0].length);
 
 let failed = false;
 
-for (const [lang, cfg] of Object.entries(LANGS)) {
-  let html = source;
+for (const page of PAGES) for (const [lang, cfg] of Object.entries(LANGS)) {
+  let html = readFileSync(join(root, page.file), 'utf8');
+  const ruUrl = SITE + (page.path || '/');
+  const url = `${SITE}/${lang}${page.path}`;
 
   for (const row of sorted) {
     const ru = row[0];
@@ -47,27 +55,51 @@ for (const [lang, cfg] of Object.entries(LANGS)) {
   html = html
     .replace('<html lang="ru"', `<html lang="${lang}"`)
     .replace('<meta property="og:locale" content="ru_RU">', `<meta property="og:locale" content="${cfg.locale}">`)
-    .replace('<link rel="canonical" href="https://your-domain.uz/">', `<link rel="canonical" href="https://your-domain.uz${cfg.path}">`)
-    .replace('<meta property="og:url" content="https://your-domain.uz/">', `<meta property="og:url" content="https://your-domain.uz${cfg.path}">`)
-    .replace('"inLanguage": "ru"', `"inLanguage": "${lang}"`);
+    .replace(`<link rel="canonical" href="${ruUrl}">`, `<link rel="canonical" href="${url}">`)
+    .replace(`<meta property="og:url" content="${ruUrl}">`, `<meta property="og:url" content="${url}">`)
+    .replace('"inLanguage": "ru"', `"inLanguage": "${lang}"`)
+    // links marked data-local stay inside the current language
+    .replace(/data-local href="\/([^"]*)"/g, (m, p) => `data-local href="/${lang}${p ? '/' + p : ''}"`);
+  if (!html.includes(`<link rel="canonical" href="${url}">`)) { failed = true; console.error(`[${lang}] ${page.file}: canonical URL was not set`); }
 
   // language switcher: move the active state
   html = html
-    .replace('class="lang__item is-active" href="/" hreflang="ru" lang="ru" data-lang="ru" aria-current="page"', 'class="lang__item" href="/" hreflang="ru" lang="ru" data-lang="ru"')
-    .replace(`class="lang__item" href="${cfg.path}" hreflang="${lang}" lang="${lang}" data-lang="${lang}"`, `class="lang__item is-active" href="${cfg.path}" hreflang="${lang}" lang="${lang}" data-lang="${lang}" aria-current="page"`);
+    .replace('class="lang__item is-active"', 'class="lang__item"')
+    .replace('data-lang="ru" aria-current="page"', 'data-lang="ru"')
+    .replace(new RegExp(`class="lang__item"( href="[^"]*" hreflang="${lang}" lang="${lang}" data-lang="${lang}")`), 'class="lang__item is-active"$1 aria-current="page"');
 
   // anything Russian left? (ignore the "RU" switcher label and lang attributes — they are Latin)
   const leftovers = [...new Set(html.match(new RegExp(`[^<>"]*[${CYR}][^<>"]*`, 'g')) || [])];
   if (leftovers.length) {
     failed = true;
-    console.error(`\n[${lang}] untranslated text — add rows to i18n/translations.json:`);
+    console.error(`\n[${lang}] ${page.file}: untranslated text — add rows to i18n/translations.json:`);
     leftovers.forEach((t) => console.error('  • ' + t.trim()));
   }
 
-  const out = join(root, lang, 'index.html');
+  const out = join(root, lang, page.file);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, html);
-  console.log(`✓ ${lang}/index.html`);
+  console.log(`✓ ${lang}/${page.file}`);
 }
+
+// sitemap.xml + robots.txt
+const alternates = (path) => [['ru', path || '/'], ['uz', '/uz' + path], ['en', '/en' + path], ['x-default', path || '/']];
+const urls = PAGES.flatMap(({ path, lastmod }) => alternates(path).slice(0, 3).map(([, loc]) => `  <url>
+    <loc>${SITE}${loc}</loc>
+    <lastmod>${lastmod}</lastmod>
+${alternates(path).map(([l, p]) => `    <xhtml:link rel="alternate" hreflang="${l}" href="${SITE}${p}"/>`).join('\n')}
+  </url>`));
+writeFileSync(join(root, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+${urls.join('\n')}
+</urlset>
+`);
+writeFileSync(join(root, 'robots.txt'), `User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: ${SITE}/sitemap.xml
+`);
+console.log('✓ sitemap.xml, robots.txt');
 
 process.exit(failed ? 1 : 0);

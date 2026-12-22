@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://your-domain.uz/sitemap.xml
+Sitemap: https://www.thelogistika.uz/sitemap.xml

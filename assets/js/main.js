@@ -244,12 +244,12 @@
     });
   }
 
-  /* ---------- Quote form → /api/lead (Telegram) ---------- */
+  /* ---------- Quote form → /api/lead (Telegram + email) ---------- */
   var form = $('[data-quote-form]');
   if (form) {
     var fields = $$('.field', form);
     function isValid(input) {
-      return input.checkValidity() && input.value.trim().length > 0 && (input !== phone || phoneComplete(input.value));
+      return input.checkValidity() && (!input.required || input.value.trim().length > 0) && (input !== phone || phoneComplete(input.value));
     }
     function validate() {
       var ok = true;
@@ -287,6 +287,9 @@
         .finally(function () { btn.disabled = false; btn.classList.remove('is-loading'); });
     });
   }
+
+  /* ---------- Telegram / WhatsApp links: add a ready-made first message ---------- */
+  $$('[data-prefill]').forEach(function (a) { a.href += '?text=' + encodeURIComponent(a.dataset.prefill); });
 
   /* ---------- Footer year ---------- */
   var y = $('[data-year]'); if (y) y.textContent = new Date().getFullYear();
